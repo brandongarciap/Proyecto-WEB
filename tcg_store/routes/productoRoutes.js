@@ -1,15 +1,12 @@
 const express = require('express');
 const router = express.Router();
 const Producto = require('../models/Producto');
-const mongoose = require('mongoose');
+const { autenticarUsuario, soloAdmin } = require('../middleware/auth');
 
-
-// Consultar catálogo con filtros
 router.get('/', async (req, res) => {
     try {
         const { nombre, categoria, rareza, precioMax } = req.query;
         const filtro = {};
-
         if (nombre) filtro.nombre = { $regex: nombre, $options: 'i' };
         if (categoria) filtro.categoria = categoria;
         if (rareza) filtro.rareza = rareza;
@@ -22,7 +19,6 @@ router.get('/', async (req, res) => {
     }
 });
 
-// Consultar un producto por ID
 router.get('/:id', async (req, res) => {
     try {
         const producto = await Producto.findById(req.params.id);
@@ -33,8 +29,7 @@ router.get('/:id', async (req, res) => {
     }
 });
 
-// Agregar producto
-router.post('/', async (req, res) => {
+router.post('/', autenticarUsuario, soloAdmin, async (req, res) => {
     try {
         const nuevoProducto = new Producto(req.body);
         await nuevoProducto.save();
@@ -44,8 +39,7 @@ router.post('/', async (req, res) => {
     }
 });
 
-// Modificar producto
-router.put('/:id', async (req, res) => {
+router.put('/:id', autenticarUsuario, soloAdmin, async (req, res) => {
     try {
         const actualizado = await Producto.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true });
         if (!actualizado) return res.status(404).json({ mensaje: 'Producto no encontrado' });
@@ -55,8 +49,7 @@ router.put('/:id', async (req, res) => {
     }
 });
 
-// Eliminar producto
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', autenticarUsuario, soloAdmin, async (req, res) => {
     try {
         const eliminado = await Producto.findByIdAndDelete(req.params.id);
         if (!eliminado) return res.status(404).json({ mensaje: 'Producto no encontrado' });

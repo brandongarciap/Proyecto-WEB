@@ -3,26 +3,214 @@ const API_VENTAS = '/api/ventas';
 
 let productosCache = [];
 let carrito = [];
+let usuarioActual = null;
 
-document.querySelectorAll('.tab-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-        document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
-        btn.classList.add('active');
-        document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
-    });
-});
+// ==================== ALERTAS Y NAVEGACIÓN DE PESTAÑAS ====================
 
 function mostrarAlerta(msg, tipo = 'exito') {
     const alerta = document.getElementById('alerta');
+    if (!alerta) return;
     alerta.textContent = msg;
-    alerta.className = `alerta ${tipo}`;
-    setTimeout(() => alerta.className = 'alerta oculto', 4000);
+    alerta.className = `alerta ${tipo === 'error' ? 'alerta-error' : 'alerta-exito'}`;
+    alerta.classList.remove('oculto');
+    setTimeout(() => {
+        alerta.className = 'alerta oculto';
+    }, 4500);
 }
+
+function cambiarPestana(nombreTab) {
+    const esAdmin = usuarioActual && usuarioActual.rol === 'admin';
+    if ((nombreTab === 'admin' || nombreTab === 'ventas') && !esAdmin) {
+        mostrarAlerta('Acceso exclusivo para administradores.', 'error');
+        cambiarPestana('login');
+        return;
+    }
+
+    document.querySelectorAll('.tab-btn[data-tab]').forEach(b => {
+        b.classList.toggle('active', b.dataset.tab === nombreTab);
+    });
+    document.querySelectorAll('.tab-content').forEach(c => {
+        c.classList.toggle('active', c.id === `tab-${nombreTab}`);
+    });
+
+    if (nombreTab === 'admin') cargarProductos();
+    if (nombreTab === 'ventas') {
+        cargarProductos();
+        cargarVentas();
+    }
+}
+
+document.querySelectorAll('.tab-btn[data-tab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+        cambiarPestana(btn.dataset.tab);
+    });
+});
+
+document.getElementById('ir-a-registro')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    cambiarPestana('registro');
+});
+
+document.getElementById('ir-a-login')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    cambiarPestana('login');
+});
+
+// ==================== SESIÓN, ROLES Y MI CUENTA ====================
+
+async function verificarEstadoSesion() {
+    const tabAdmin = document.getElementById('tab-admin-btn');
+    const tabVentas = document.getElementById('tab-ventas-btn');
+    const tabLogin = document.getElementById('tab-login-btn');
+    const tabRegistro = document.getElementById('tab-registro-btn');
+    const tabCuenta = document.getElementById('tab-cuenta-btn');
+
+    try {
+        const res = await fetch('/api/auth/me');
+        if (!res.ok) throw new Error('No autenticado');
+        const data = await res.json();
+        usuarioActual = data.usuario;
+
+        // Ocultar pestañas de Login y Registro; mostrar Mi Cuenta
+        tabLogin.classList.add('oculto');
+        tabRegistro.classList.add('oculto');
+        tabCuenta.classList.remove('oculto');
+        tabCuenta.textContent = `👤 ${usuarioActual.nombre}`;
+
+        // Llenar datos del perfil
+        document.getElementById('perfil-nombre').textContent = usuarioActual.nombre;
+        document.getElementById('perfil-email').textContent = usuarioActual.email;
+        document.getElementById('perfil-rol').textContent = usuarioActual.rol === 'admin' ? 'Administrador' : 'Cliente';
+
+        // Mostrar pestañas privadas solo si el rol es admin
+        const esAdmin = usuarioActual.rol === 'admin';
+        tabAdmin.classList.toggle('oculto', !esAdmin);
+        tabVentas.classList.toggle('oculto', !esAdmin);
+
+        if (esAdmin) {
+            cargarVentas();
+        }
+    } catch {
+        usuarioActual = null;
+        tabLogin.classList.remove('oculto');
+        tabRegistro.classList.remove('oculto');
+        tabCuenta.classList.add('oculto');
+        tabAdmin.classList.add('oculto');
+        tabVentas.classList.add('oculto');
+    }
+}
+
+// Registro (permanece en la misma pestaña de Registro)
+document.getElementById('form-registro')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button[type="submit"]');
+    btn.disabled = true;
+
+    try {
+        const res = await fetch('/api/auth/registro', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                nombre: document.getElementById('reg-nombre').value.trim(),
+                email: document.getElementById('reg-email').value.trim(),
+                password: document.getElementById('reg-password').value
+            })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            mostrarAlerta(data.mensaje || 'Error al registrar usuario', 'error');
+            return;
+        }
+        mostrarAlerta(data.mensaje, 'exito');
+        e.target.reset();
+    } catch {
+        mostrarAlerta('No se pudo conectar con el servidor', 'error');
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+// Inicio de sesión
+document.getElementById('form-login')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button[type="submit"]');
+    btn.disabled = true;
+
+    try {
+        const res = await fetch('/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                email: document.getElementById('login-email').value.trim(),
+                password: document.getElementById('login-password').value
+            })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            mostrarAlerta(data.mensaje || 'No fue posible iniciar sesión', 'error');
+            return;
+        }
+
+        e.target.reset();
+        await verificarEstadoSesion();
+        mostrarAlerta(`Bienvenido, ${data.usuario.nombre}`, 'exito');
+
+        if (data.usuario.rol === 'admin') {
+            cambiarPestana('admin');
+        } else {
+            cambiarPestana('catalogo');
+        }
+    } catch {
+        mostrarAlerta('No se pudo conectar con el servidor', 'error');
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+// Cambiar contraseña
+document.getElementById('form-cambiar-password')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const passwordActual = document.getElementById('pass-actual').value;
+    const passwordNueva = document.getElementById('pass-nueva').value;
+    const confirmar = document.getElementById('pass-confirmar').value;
+
+    if (passwordNueva !== confirmar) {
+        mostrarAlerta('La nueva contraseña y su confirmación no coinciden', 'error');
+        return;
+    }
+
+    try {
+        const res = await fetch('/api/auth/cambiar-password', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ passwordActual, passwordNueva })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            mostrarAlerta(data.mensaje || 'Error al actualizar contraseña', 'error');
+            return;
+        }
+        mostrarAlerta(data.mensaje, 'exito');
+        e.target.reset();
+    } catch {
+        mostrarAlerta('Error de conexión con el servidor', 'error');
+    }
+});
+
+// Cerrar sesión
+document.getElementById('btn-logout')?.addEventListener('click', async () => {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    await verificarEstadoSesion();
+    mostrarAlerta('Sesión cerrada correctamente', 'exito');
+    cambiarPestana('catalogo');
+});
+
+// ==================== CATÁLOGO E INVENTARIO ====================
 
 async function cargarProductos(queryString = '') {
     try {
         const res = await fetch(`${API_PRODUCTOS}${queryString}`);
+        if (!res.ok) throw new Error('Error al consultar productos');
         const productos = await res.json();
         if (!queryString) productosCache = productos;
 
@@ -31,14 +219,16 @@ async function cargarProductos(queryString = '') {
             renderTablaInventario(productos);
             llenarSelectorVentas(productos);
         }
-    } catch (error) {
-        mostrarAlerta('Error al conectar con el servidor', 'error');
+    } catch {
+        mostrarAlerta('Error al conectar con la base de datos', 'error');
     }
 }
 
 function renderCatalogo(productos) {
     const grid = document.getElementById('grid-catalogo');
-    if (productos.length === 0) {
+    if (!grid) return;
+
+    if (!productos.length) {
         grid.innerHTML = '<p>No se encontraron productos con esos filtros.</p>';
         return;
     }
@@ -48,7 +238,7 @@ function renderCatalogo(productos) {
             <div>
                 <img src="${p.imagen || 'https://images.pokemontcg.io/base1/back.png'}" alt="${p.nombre}">
                 <span class="badge">${p.categoria}</span>
-                ${p.rareza !== 'N/A' ? `<span class="badge">${p.rareza}</span>` : ''}
+                ${p.rareza && p.rareza !== 'N/A' ? `<span class="badge">${p.rareza}</span>` : ''}
                 <h3>${p.nombre}</h3>
             </div>
             <div>
@@ -63,11 +253,13 @@ function renderCatalogo(productos) {
 
 function renderTablaInventario(productos) {
     const tbody = document.getElementById('tabla-inventario');
+    if (!tbody) return;
+
     tbody.innerHTML = productos.map(p => {
         const bajoStock = p.stock < 5;
         return `
             <tr class="${bajoStock ? 'fila-alerta' : ''}">
-                <td><strong>${p.nombre}</strong><br><small>${p.rareza}</small></td>
+                <td><strong>${p.nombre}</strong><br><small>${p.rareza || 'N/A'}</small></td>
                 <td>${p.categoria}</td>
                 <td>$${Number(p.precio).toFixed(2)}</td>
                 <td>
@@ -83,7 +275,7 @@ function renderTablaInventario(productos) {
     }).join('');
 }
 
-document.getElementById('btn-filtrar').addEventListener('click', () => {
+document.getElementById('btn-filtrar')?.addEventListener('click', () => {
     const params = new URLSearchParams();
     const nombre = document.getElementById('filtro-nombre').value.trim();
     const categoria = document.getElementById('filtro-categoria').value;
@@ -98,7 +290,7 @@ document.getElementById('btn-filtrar').addEventListener('click', () => {
     cargarProductos(`?${params.toString()}`);
 });
 
-document.getElementById('btn-limpiar-filtros').addEventListener('click', () => {
+document.getElementById('btn-limpiar-filtros')?.addEventListener('click', () => {
     document.getElementById('filtro-nombre').value = '';
     document.getElementById('filtro-categoria').value = '';
     document.getElementById('filtro-rareza').value = '';
@@ -106,7 +298,7 @@ document.getElementById('btn-limpiar-filtros').addEventListener('click', () => {
     cargarProductos();
 });
 
-document.getElementById('form-producto').addEventListener('submit', async (e) => {
+document.getElementById('form-producto')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const id = document.getElementById('prod-id').value;
     const datos = {
@@ -132,7 +324,8 @@ document.getElementById('form-producto').addEventListener('submit', async (e) =>
         resetForm();
         cargarProductos();
     } else {
-        mostrarAlerta('Error al guardar el producto', 'error');
+        const err = await res.json();
+        mostrarAlerta(err.mensaje || 'Error al guardar el producto', 'error');
     }
 });
 
@@ -143,7 +336,7 @@ async function editarProducto(id) {
     document.getElementById('prod-id').value = p._id;
     document.getElementById('prod-nombre').value = p.nombre;
     document.getElementById('prod-categoria').value = p.categoria;
-    document.getElementById('prod-rareza').value = p.rareza;
+    document.getElementById('prod-rareza').value = p.rareza || 'N/A';
     document.getElementById('prod-precio').value = p.precio;
     document.getElementById('prod-stock').value = p.stock;
     document.getElementById('prod-imagen').value = p.imagen || '';
@@ -169,17 +362,20 @@ function resetForm() {
     document.getElementById('btn-guardar').textContent = 'Guardar';
     document.getElementById('btn-cancelar').classList.add('oculto');
 }
-document.getElementById('btn-cancelar').addEventListener('click', resetForm);
+document.getElementById('btn-cancelar')?.addEventListener('click', resetForm);
+
+// ==================== VENTAS Y CARRITO ====================
 
 function llenarSelectorVentas(productos) {
     const select = document.getElementById('venta-producto');
+    if (!select) return;
     select.innerHTML = productos
         .filter(p => p.stock > 0)
         .map(p => `<option value="${p._id}">${p.nombre} ($${p.precio}) - Stock: ${p.stock}</option>`)
         .join('');
 }
 
-document.getElementById('btn-agregar-carrito').addEventListener('click', () => {
+document.getElementById('btn-agregar-carrito')?.addEventListener('click', () => {
     const prodId = document.getElementById('venta-producto').value;
     const cantidad = Number(document.getElementById('venta-cantidad').value);
     const prod = productosCache.find(p => p._id === prodId);
@@ -203,6 +399,7 @@ document.getElementById('btn-agregar-carrito').addEventListener('click', () => {
 
 function renderCarrito() {
     const tbody = document.getElementById('carrito-body');
+    if (!tbody) return;
     let total = 0;
 
     tbody.innerHTML = carrito.map((item, idx) => {
@@ -226,7 +423,7 @@ function quitarDelCarrito(index) {
     renderCarrito();
 }
 
-document.getElementById('btn-confirmar-venta').addEventListener('click', async () => {
+document.getElementById('btn-confirmar-venta')?.addEventListener('click', async () => {
     if (carrito.length === 0) return mostrarAlerta('Agrega productos antes de confirmar', 'error');
 
     const res = await fetch(API_VENTAS, {
@@ -248,20 +445,35 @@ document.getElementById('btn-confirmar-venta').addEventListener('click', async (
 });
 
 async function cargarVentas() {
+    if (!usuarioActual || usuarioActual.rol !== 'admin') return;
     const res = await fetch(API_VENTAS);
+    if (!res.ok) return;
+
     const ventas = await res.json();
     const contenedor = document.getElementById('historial-ventas');
+    if (!contenedor) return;
 
-    contenedor.innerHTML = ventas.map(v => `
-        <div class="venta-item">
-            <strong>Fecha:</strong> ${new Date(v.fecha).toLocaleString('es-MX')} <br>
-            <strong>Artículos:</strong> ${v.productos.map(p => `${p.nombre} (x${p.cantidad})`).join(', ')} <br>
-            <strong>Total cobrado:</strong> $${Number(v.total).toFixed(2)} MXN
-        </div>
-    `).join('');
+    contenedor.innerHTML = ventas.map(v => {
+        const listaItems = v.items || v.productos || [];
+        return `
+            <div class="venta-item">
+                <strong>Fecha:</strong> ${new Date(v.fecha || v.createdAt).toLocaleString('es-MX')} <br>
+                <strong>Artículos:</strong> ${listaItems.map(p => `${p.nombreProducto || p.nombre} (x${p.cantidad})`).join(', ')} <br>
+                <strong>Total cobrado:</strong> $${Number(v.total).toFixed(2)} MXN
+            </div>
+        `;
+    }).join('');
 }
 
-document.addEventListener('DOMContentLoaded', () => {
-    cargarProductos();
-    cargarVentas();
+// ==================== INICIALIZACIÓN ====================
+
+document.addEventListener('DOMContentLoaded', async () => {
+    await cargarProductos();
+    await verificarEstadoSesion();
+
+    if (new URLSearchParams(window.location.search).get('verificado') === '1') {
+        mostrarAlerta('¡Tu correo ha sido verificado! Ya puedes iniciar sesión.', 'exito');
+        window.history.replaceState({}, document.title, '/');
+        cambiarPestana('login');
+    }
 });

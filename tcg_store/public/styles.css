@@ -65,3 +65,15 @@ th, td { padding: 10px; border-bottom: 1px solid #e2e8f0; text-align: left; }
 @media (max-width: 850px) {
     .filtros-card, .admin-layout { grid-template-columns: 1fr; }
 }
+/* Acceso de administrador */
+.login-panel { max-width: 480px; margin: 34px auto; }
+.login-card { border-top: 5px solid var(--amarillo); }
+.login-card h2 { margin-bottom: 8px; }
+.login-card input { margin-bottom: 8px; }
+.login-error { color: #b91c1c; font-weight: 600; margin-top: 10px; }
+#btn-login { background: var(--amarillo); color: var(--oscuro); }
+#btn-logout { background: #b91c1c; color: white; }
+@media (max-width: 650px) {
+    .header-flex { align-items: flex-start; }
+    .tabs { flex-wrap: wrap; }
+}
