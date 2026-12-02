@@ -96,19 +96,26 @@ router.get('/verificar', (req, res) => {
     `);
 });
 
-// 2B. Procesar la verificación al hacer clic en el botón
-router.post('/verificar', express.urlencoded({ extended: false }), async (req, res) => {
+// 2B. Procesar la verificación al hacer clic en el botón (con diagnóstico en consola)
+router.post('/verificar', express.urlencoded({ extended: true }), async (req, res) => {
     try {
-        const token = req.body?.token || req.query?.token;
-        if (!token) return res.status(400).send('Token inválido.');
+        const token = (req.body && req.body.token) || (req.query && req.query.token) || '';
+        console.log('🔍 POST /verificar recibido. Token:', token);
+
+        if (!token) return res.status(400).send('Token inválido (vacío).');
 
         const usuario = await Usuario.findOne({
-            tokenVerificacion: String(token),
-            expiracionToken: { $gt: new Date() }
+            tokenVerificacion: String(token).trim()
         });
 
+        console.log('🔍 Usuario encontrado en Mongo:', usuario ? { email: usuario.email, verificado: usuario.verificado, expira: usuario.expiracionToken } : 'NINGUNO');
+
         if (!usuario) {
-            return res.status(400).send('<h2>El enlace de verificación expiró o ya fue utilizado. Intenta iniciar sesión en <a href="/">PokéStore TCG</a>.</h2>');
+            return res.status(400).send('<h2>El enlace de verificación ya fue utilizado o no existe. Intenta iniciar sesión en <a href="/">PokéStore TCG</a>.</h2>');
+        }
+
+        if (usuario.expiracionToken && usuario.expiracionToken < new Date()) {
+            return res.status(400).send('<h2>El enlace de verificación expiró. Regístrate nuevamente en <a href="/">PokéStore TCG</a>.</h2>');
         }
 
         usuario.verificado = true;
@@ -118,6 +125,7 @@ router.post('/verificar', express.urlencoded({ extended: false }), async (req, r
 
         res.redirect('/?verificado=1');
     } catch (error) {
+        console.error('❌ Error en POST /verificar:', error);
         res.status(500).send('Error al verificar la cuenta.');
     }
 });
@@ -217,7 +225,7 @@ router.post('/restablecer-password', async (req, res) => {
         }
 
         const usuario = await Usuario.findOne({
-            tokenVerificacion: String(token),
+            tokenVerificacion: String(token).trim(),
             expiracionToken: { $gt: new Date() }
         });
 
