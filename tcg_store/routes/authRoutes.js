@@ -63,19 +63,52 @@ router.post('/registro', async (req, res) => {
     }
 });
 
-// 2. Verificación desde el enlace del correo
-router.get('/verificar', async (req, res) => {
+// 2A. Pantalla de confirmación (evita que los escáneres de Gmail consuman el token)
+router.get('/verificar', (req, res) => {
+    const { token } = req.query;
+    if (!token) return res.status(400).send('Token inválido.');
+
+    res.send(`
+        <!DOCTYPE html>
+        <html lang="es">
+        <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <title>Verificar cuenta - PokéStore TCG</title>
+            <style>
+                body { font-family: Arial, sans-serif; background: #f1f5f9; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
+                .card { background: #fff; padding: 32px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); text-align: center; max-width: 400px; }
+                button { background: #2563eb; color: #fff; border: none; padding: 12px 24px; border-radius: 6px; font-size: 16px; font-weight: bold; cursor: pointer; margin-top: 16px; }
+                button:hover { background: #1d4ed8; }
+            </style>
+        </head>
+        <body>
+            <div class="card">
+                <h2>⚡ Activa tu cuenta</h2>
+                <p>Haz clic en el botón para confirmar tu correo electrónico en <strong>PokéStore TCG</strong>.</p>
+                <form method="POST" action="/api/auth/verificar">
+                    <input type="hidden" name="token" value="${String(token).replace(/"/g, '&quot;')}">
+                    <button type="submit">Confirmar mi correo</button>
+                </form>
+            </div>
+        </body>
+        </html>
+    `);
+});
+
+// 2B. Procesar la verificación al hacer clic en el botón
+router.post('/verificar', express.urlencoded({ extended: false }), async (req, res) => {
     try {
-        const { token } = req.query;
+        const token = req.body?.token || req.query?.token;
         if (!token) return res.status(400).send('Token inválido.');
 
         const usuario = await Usuario.findOne({
-            tokenVerificacion: token,
+            tokenVerificacion: String(token),
             expiracionToken: { $gt: new Date() }
         });
 
         if (!usuario) {
-            return res.status(400).send('<h2>El enlace de verificación expiró o no es válido.</h2>');
+            return res.status(400).send('<h2>El enlace de verificación expiró o ya fue utilizado. Intenta iniciar sesión en <a href="/">PokéStore TCG</a>.</h2>');
         }
 
         usuario.verificado = true;
@@ -184,7 +217,7 @@ router.post('/restablecer-password', async (req, res) => {
         }
 
         const usuario = await Usuario.findOne({
-            tokenVerificacion: token,
+            tokenVerificacion: String(token),
             expiracionToken: { $gt: new Date() }
         });
 
