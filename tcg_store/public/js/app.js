@@ -56,6 +56,11 @@ document.getElementById('ir-a-login')?.addEventListener('click', (e) => {
     cambiarPestana('login');
 });
 
+document.getElementById('ir-a-recuperar')?.addEventListener('click', (e) => {
+    e.preventDefault();
+    cambiarPestana('recuperar');
+});
+
 // ==================== SESIÓN, ROLES Y MI CUENTA ====================
 
 async function verificarEstadoSesion() {
@@ -71,18 +76,15 @@ async function verificarEstadoSesion() {
         const data = await res.json();
         usuarioActual = data.usuario;
 
-        // Ocultar pestañas de Login y Registro; mostrar Mi Cuenta
         tabLogin.classList.add('oculto');
         tabRegistro.classList.add('oculto');
         tabCuenta.classList.remove('oculto');
         tabCuenta.textContent = `👤 ${usuarioActual.nombre}`;
 
-        // Llenar datos del perfil
         document.getElementById('perfil-nombre').textContent = usuarioActual.nombre;
         document.getElementById('perfil-email').textContent = usuarioActual.email;
         document.getElementById('perfil-rol').textContent = usuarioActual.rol === 'admin' ? 'Administrador' : 'Cliente';
 
-        // Mostrar pestañas privadas solo si el rol es admin
         const esAdmin = usuarioActual.rol === 'admin';
         tabAdmin.classList.toggle('oculto', !esAdmin);
         tabVentas.classList.toggle('oculto', !esAdmin);
@@ -100,7 +102,7 @@ async function verificarEstadoSesion() {
     }
 }
 
-// Registro (permanece en la misma pestaña de Registro)
+// Registro
 document.getElementById('form-registro')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = e.target.querySelector('button[type="submit"]');
@@ -167,7 +169,65 @@ document.getElementById('form-login')?.addEventListener('submit', async (e) => {
     }
 });
 
-// Cambiar contraseña
+// Solicitar recuperación de contraseña olvidada
+document.getElementById('form-olvide-password')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector('button[type="submit"]');
+    btn.disabled = true;
+
+    try {
+        const res = await fetch('/api/auth/olvide-password', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                email: document.getElementById('rec-email').value.trim()
+            })
+        });
+        const data = await res.json();
+        mostrarAlerta(data.mensaje, res.ok ? 'exito' : 'error');
+        if (res.ok) e.target.reset();
+    } catch {
+        mostrarAlerta('No se pudo conectar con el servidor', 'error');
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+// Guardar nueva contraseña desde el enlace del correo
+document.getElementById('form-restablecer-password')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const token = document.getElementById('reset-token').value;
+    const passwordNueva = document.getElementById('reset-pass-nueva').value;
+    const confirmar = document.getElementById('reset-pass-confirmar').value;
+
+    if (passwordNueva !== confirmar) {
+        mostrarAlerta('Las contraseñas no coinciden.', 'error');
+        return;
+    }
+
+    const btn = e.target.querySelector('button[type="submit"]');
+    btn.disabled = true;
+
+    try {
+        const res = await fetch('/api/auth/restablecer-password', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token, passwordNueva })
+        });
+        const data = await res.json();
+        mostrarAlerta(data.mensaje, res.ok ? 'exito' : 'error');
+        if (res.ok) {
+            e.target.reset();
+            cambiarPestana('login');
+        }
+    } catch {
+        mostrarAlerta('No se pudo conectar con el servidor', 'error');
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+// Cambiar contraseña (dentro de Mi Cuenta)
 document.getElementById('form-cambiar-password')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const passwordActual = document.getElementById('pass-actual').value;
@@ -471,9 +531,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     await cargarProductos();
     await verificarEstadoSesion();
 
-    if (new URLSearchParams(window.location.search).get('verificado') === '1') {
+    const params = new URLSearchParams(window.location.search);
+
+    if (params.get('verificado') === '1') {
         mostrarAlerta('¡Tu correo ha sido verificado! Ya puedes iniciar sesión.', 'exito');
         window.history.replaceState({}, document.title, '/');
         cambiarPestana('login');
+    }
+
+    const resetToken = params.get('resetToken');
+    if (resetToken) {
+        document.getElementById('reset-token').value = resetToken;
+        window.history.replaceState({}, document.title, '/');
+        cambiarPestana('restablecer');
     }
 });

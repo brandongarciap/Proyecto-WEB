@@ -6,8 +6,9 @@ const usuarioSchema = new mongoose.Schema({
     passwordHash: { type: String, required: true },
     rol: { type: String, enum: ['cliente', 'admin'], default: 'cliente' },
     verificado: { type: Boolean, default: false },
-    tokenVerificacion: { type: String, default: null },
-    expiracionToken: { type: Date, default: null }
+    tokenVerificacion: { type: String },
+    tokenRecuperacion: { type: String },
+    expiracionRecuperacion: { type: Date }
 }, { timestamps: true });
 
 module.exports = mongoose.model('Usuario', usuarioSchema);

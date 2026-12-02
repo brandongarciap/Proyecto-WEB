@@ -2,7 +2,7 @@ const express = require('express');
 const crypto = require('crypto');
 const router = express.Router();
 const Usuario = require('../models/Usuario');
-const { enviarCorreoVerificacion } = require('../utils/mailer');
+const { enviarCorreoVerificacion, enviarCorreoRecuperacion } = require('../utils/mailer');
 const {
     COOKIE_NAME,
     SESSION_DURATION,
@@ -151,7 +151,60 @@ router.put('/cambiar-password', autenticarUsuario, async (req, res) => {
     }
 });
 
-// 6. Cerrar sesión
+// 6. Solicitar recuperación de contraseña olvidada
+router.post('/olvide-password', async (req, res) => {
+    try {
+        const { email } = req.body || {};
+        if (!email) return res.status(400).json({ mensaje: 'Ingresa tu correo electrónico.' });
+
+        const usuario = await Usuario.findOne({ email: String(email).toLowerCase().trim() });
+        if (!usuario) {
+            return res.json({ mensaje: 'Si el correo está registrado, recibirás un enlace para restablecer tu contraseña.' });
+        }
+
+        const tokenRecuperacion = crypto.randomBytes(32).toString('hex');
+        usuario.tokenVerificacion = tokenRecuperacion;
+        usuario.expiracionToken = new Date(Date.now() + 60 * 60 * 1000);
+        await usuario.save();
+
+        await enviarCorreoRecuperacion(usuario.email, usuario.nombre, tokenRecuperacion);
+
+        res.json({ mensaje: 'Te enviamos un enlace a tu correo para restablecer tu contraseña.' });
+    } catch (error) {
+        res.status(500).json({ mensaje: 'Error al solicitar recuperación', error: error.message });
+    }
+});
+
+// 7. Restablecer contraseña con el token recibido del correo (NO inicia sesión automática)
+router.post('/restablecer-password', async (req, res) => {
+    try {
+        const { token, passwordNueva } = req.body || {};
+        if (!token || !passwordNueva || passwordNueva.length < 6) {
+            return res.status(400).json({ mensaje: 'El enlace es inválido o la contraseña tiene menos de 6 caracteres.' });
+        }
+
+        const usuario = await Usuario.findOne({
+            tokenVerificacion: token,
+            expiracionToken: { $gt: new Date() }
+        });
+
+        if (!usuario) {
+            return res.status(400).json({ mensaje: 'El enlace de recuperación expiró o no es válido.' });
+        }
+
+        usuario.passwordHash = hashearPassword(passwordNueva);
+        usuario.tokenVerificacion = null;
+        usuario.expiracionToken = null;
+        usuario.verificado = true;
+        await usuario.save();
+
+        res.json({ mensaje: 'Contraseña actualizada correctamente. Ya puedes iniciar sesión con tu nueva contraseña.' });
+    } catch (error) {
+        res.status(500).json({ mensaje: 'Error al restablecer la contraseña', error: error.message });
+    }
+});
+
+// 8. Cerrar sesión
 router.post('/logout', (req, res) => {
     const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
     res.setHeader('Set-Cookie', `${COOKIE_NAME}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`);
